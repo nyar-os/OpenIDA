@@ -25,7 +25,7 @@ pub(crate) fn lock() -> std::result::Result<MutexGuard<'static, Registry>, IdaEr
 }
 
 pub(crate) fn missing(handle: u64) -> IdaError {
-    IdaError::new("handle/invalid", format!("no live binary has handle {handle}"))
+    IdaError::handle_invalid(format!("no live binary has handle {handle}"))
 }
 
 pub(crate) fn with_engine(

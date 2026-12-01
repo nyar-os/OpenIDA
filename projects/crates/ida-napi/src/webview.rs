@@ -20,7 +20,11 @@ use wae::{
 
 use crate::{
     args::{encoded, respond},
-    commands::{binary, pe, scan},
+    commands::{
+        binary::{self, OpenIdaOptionsDto},
+        inspect::{EncodedStringsReportDto, StringsOptionsDto},
+        pe, scan,
+    },
     registry::{close_engine, open_engine, with_engine},
 };
 
@@ -68,8 +72,8 @@ impl IpcHandler for IdaIpcHandler {
                     .cloned()
                     .or_else(|| string_field(&value, "path").map(|path| json!({ "path": path })));
                 match options {
-                    Some(raw) => match serde_json::from_value::<OpenIdaOptions>(raw) {
-                        Ok(options) => outcome(id, "openResult", open_engine(options)),
+                    Some(raw) => match serde_json::from_value::<OpenIdaOptionsDto>(raw) {
+                        Ok(options) => outcome(id, "openResult", open_engine(OpenIdaOptions::from(options))),
                         Err(error) => failure_reply(id, format!("binary/parse: invalid options: {error}")),
                     },
                     None => failure_reply(id, "binary/range: `options` or `path` is required".to_string()),
@@ -92,11 +96,13 @@ impl IpcHandler for IdaIpcHandler {
                 None => failure_reply(id, "handle/invalid: `handle` is required".to_string()),
             },
             "binary.stringsEncoded" => match handle_field(&value) {
-                Some(handle) => match serde_json::from_value::<StringsOptions>(value.clone()) {
-                    Ok(options) => outcome(
+                Some(handle) => match serde_json::from_value::<StringsOptionsDto>(value.clone()) {
+                    Ok(request) => outcome(
                         id,
                         "stringsEncodedResult",
-                        with_engine(handle, |engine| encoded(&engine.strings_encoded(&options)?)),
+                        with_engine(handle, |engine| {
+                            encoded(&EncodedStringsReportDto::from(engine.strings_encoded(&StringsOptions::from(request))?))
+                        }),
                     ),
                     Err(error) => failure_reply(id, format!("binary/parse: invalid StringsOptions: {error}")),
                 },

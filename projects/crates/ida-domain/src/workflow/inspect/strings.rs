@@ -56,10 +56,9 @@ fn default_limit() -> usize {
 
 /// Inputs of one [`crate::OpenIda::strings_encoded`] call.
 ///
-/// Serialized as JSON with camelCase keys, so `{ "minLength": 4, "encoding": "both" }`
-/// is the wire form the addon and the TypeScript client both use.
+/// A domain request with natural `snake_case` fields. The JavaScript wire names
+/// (`minLength`, ...) belong to the private request DTO in the Node-API crate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct StringsOptions {
     /// Minimum number of characters in a run; values below one are treated as one.
     #[serde(default = "default_min_length")]
@@ -86,7 +85,6 @@ impl Default for StringsOptions {
 
 /// One decoded string run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct EncodedStringHit {
     /// File offset where the run starts.
     pub offset: u64,
@@ -99,8 +97,10 @@ pub struct EncodedStringHit {
 }
 
 /// Bounded result of one encoded string scan.
+///
+/// `snake_case` like the rest of the domain; the Node-API response DTO mirrors
+/// it with the frozen camelCase JavaScript keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct EncodedStringsReport {
     /// Requested encoding.
     pub encoding: StringEncoding,

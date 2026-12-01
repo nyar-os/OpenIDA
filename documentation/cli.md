@@ -677,6 +677,7 @@ Every hit carries the file offset and a preview.
 ```bash
 open-ida find ./samples/app.exe --pattern "marker[.-][a-z]" --limit 20
 open-ida find ./samples/app.exe --pattern "https?://" --ignore-case --context 120
+open-ida find ./samples/app.exe --pattern "API_KEY" --section rdata
 ```
 
 | Flag              | Default | Meaning                                                  |
@@ -686,10 +687,80 @@ open-ida find ./samples/app.exe --pattern "https?://" --ignore-case --context 12
 | `--limit <count>` | `100`   | Maximum matches; the engine clamps the value at 5,000.   |
 | `--context <bytes>` | `80`  | Bytes rendered into each preview; clamped at 512.        |
 | `--ignore-case`   | off     | ASCII letters match case-insensitively.                  |
+| `--section <name>` | —      | Keep only matches inside this section (`rdata` or `.rdata`). |
 
 Every match carries its file offset, byte length and a printable preview where
 non-printable bytes render as dots. An invalid pattern exits `1` with a
 `binary/parse` error.
+
+When the input is a PE, ELF or Mach-O file, every match also carries its owning
+`section` and the mapped `rva` (`null` when no section or PE mapping covers the
+offset). `--section <name>` compares names case-insensitively and ignores a
+leading dot, so `--section rdata` and `--section .rdata` are the same filter;
+`total` then counts the filtered matches. Without `--section`, the added fields
+never remove an existing one.
+
+### `grep <path>`
+
+```bash
+open-ida grep ./node_modules --pattern "error[._-]?code" --glob "*.js"
+open-ida grep ./dist --pattern "https?://[a-z.]+" --glob "*.js,*.json" --ignore-case
+open-ida grep ./cache --pattern "license" --glob "*.gz" --inflate auto
+```
+
+`<path>` may be a file or a directory; a directory is walked recursively. The
+pattern is a byte-level regular expression, evaluated like `find`. Hits are
+grouped by file.
+
+| Flag                       | Default | Meaning                                                                 |
+|----------------------------|---------|-------------------------------------------------------------------------|
+| `--pattern <regex>`        | —       | Byte-level regular expression. Required.                                |
+| `--glob <pattern>`         | every file | File glob such as `*.js`; repeat the flag or comma-separate patterns. A pattern without `/` is matched against the basename, otherwise against the path relative to `<path>`. |
+| `--ignore-case`            | off     | ASCII letters match case-insensitively.                                  |
+| `--context <bytes>`        | `60`    | Bytes rendered around each match; capped at 512.                         |
+| `--limit <count>`          | `200`   | Total matches recorded before the scan stops; capped at 5,000.           |
+| `--max-file-size <bytes>`  | `32 MiB`| Files larger than this are skipped without being read.                   |
+| `--inflate <mode>`         | `auto`  | `auto` inflates `.gz`, `.br` and `.zip` before searching; `off` searches the stored bytes. |
+
+Text bodies (valid UTF-8) report a one-based `line` and byte `column` and a
+preview clipped around the match; other bodies report the byte `offset` and a
+printable preview with non-printable bytes rendered as dots. A ZIP entry is
+reported as `<archive>!<entry>` and its `size` is the decompressed length.
+
+The JSON result is
+`{pattern, files:[{path, size, hits:[{offset, line?, column?, preview}], truncated}], total, truncated}`;
+only files with at least one hit are listed. `truncated` is set when the limit
+stopped the scan. A missing path is `open-ida.cli.grep-path`, an invalid
+pattern is `open-ida.cli.pattern`.
+
+### `js-strings <file>`
+
+```bash
+open-ida js-strings ./assets/index.js --min-length 12
+open-ida js-strings ./assets/index.js --pattern "ERR_[A-Z]+" --limit 100
+open-ida js-strings ./assets/index.js --no-dedupe
+```
+
+Extracts string literals from JavaScript or TypeScript source, including a
+minified bundle, without executing it. Single-quoted, double-quoted and
+template literals are read; the usual escapes (`\n`, `\t`, `\xNN`, `\uNNNN`,
+`\u{...}`, escaped quotes and line continuations) are decoded. Template
+interpolation is preserved verbatim: `` `err-${code}` `` is reported as the
+literal text `err-${code}`.
+
+| Flag                | Default | Meaning                                                    |
+|---------------------|---------|------------------------------------------------------------|
+| `--min-length <n>`  | `8`     | Shortest decoded value kept.                               |
+| `--pattern <regex>` | —       | Only keep values matching this regular expression.         |
+| `--dedupe`          | on      | Keep the first occurrence of each value.                   |
+| `--no-dedupe`       | off     | Keep every occurrence instead.                             |
+| `--limit <count>`   | `500`   | Maximum literals returned.                                 |
+
+The JSON result is `{path, strings:[{offset, value}], total, truncated}` where
+`offset` is the byte offset of the opening quote and `total` counts the values
+that passed the filters. The human summary prints `offset  value` per literal.
+An invalid filter or an unreadable file exits `1` with `open-ida.cli.pattern` or
+`open-ida.cli.io`.
 
 ### `dump <file>`
 
@@ -781,16 +852,24 @@ Opens the Studio window. If the window cannot start, the command exits `1` with
 | Code                                         | Cause                                             |
 |----------------------------------------------|---------------------------------------------------|
 | `open-ida.cli.file-required`                 | A required file argument is missing.              |
+| `open-ida.cli.path-required`                 | `grep` was called without a file or directory.    |
 | `open-ida.cli.rva-args`                      | `rva` was called without a file and an address.   |
 | `open-ida.cli.offset-args`                   | `offset` was called without a file and an offset. |
 | `open-ida.cli.search-args`                   | `search` was called without a file and a pattern. |
-| `open-ida.cli.min`                           | `--min` is not a positive integer.                |
+| `open-ida.cli.pattern`                       | A `grep` or `js-strings` regular expression is invalid. |
+| `open-ida.cli.grep-path`                     | The `grep` path does not exist or is not searchable. |
+| `open-ida.cli.grep`                          | `grep` failed for an unexpected reason.           |
+| `open-ida.cli.io`                            | `js-strings` could not read the source file.      |
+| `open-ida.cli.section`                       | `--section` was passed but is empty.              |
+| `open-ida.cli.size`                          | `--max-file-size` is not a non-negative integer.  |
+| `open-ida.cli.inflate`                       | `--inflate` is not `auto` or `off`.               |
+| `open-ida.cli.min`                           | `--min` or `--min-length` is not a non-negative integer. |
 | `open-ida.cli.limit`                         | `--limit` is not a positive integer.              |
 | `open-ida.cli.offset`                        | An offset is not a non-negative integer.          |
 | `open-ida.cli.length`                        | `--length` is not a non-negative integer.         |
 | `open-ida.cli.count`                         | `--count` is not a positive integer.              |
 | `open-ida.cli.encoding` / `cli.err.encoding` | `--encoding` is not `ascii`, `utf16le` or `both`. |
-| `cli.err.pattern`                            | `find` was called without `--pattern`.            |
+| `cli.err.pattern`                            | `find` or `grep` was called without `--pattern`.  |
 | `cli.err.outputRequired`                     | `dump` was called without `--output`.             |
 | `cli.err.markerRequired`                     | `carve` was called without `--marker`.            |
 | `open-ida.cli.mode`                          | `--mode` is not `hex`, `ascii` or `utf16le`.      |

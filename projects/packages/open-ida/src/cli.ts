@@ -7,13 +7,18 @@
  * come from `@wae/commander`, so the CLI does not grow its own parser.
  */
 
+import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createCli } from '@wae/commander';
 
 import { OpenIDA, capabilities } from './api.js';
+import { GREP_DEFAULT_CONTEXT, GREP_DEFAULT_LIMIT, GREP_DEFAULT_MAX_FILE_SIZE, GrepError, runGrep } from './grep.js';
+import type { GrepReport } from './grep.js';
 import { runGui } from './gui.js';
+import { JS_STRINGS_DEFAULT_LIMIT, JS_STRINGS_DEFAULT_MIN_LENGTH, JsStringsError, extractJsStrings } from './js-strings.js';
+import type { JsStringsScan } from './js-strings.js';
 import type {
     BinaryInfo,
     Capabilities,
@@ -33,6 +38,7 @@ import type {
     EntropyReport,
     ExportsReport,
     FindOptions,
+    FindHit,
     FindReport,
     ImportsReport,
     InflateFormat,
@@ -883,14 +889,104 @@ function describeSearch(report: SearchReport): string {
     return lines.join('\n');
 }
 
-function describeFind(report: FindReport): string {
+type FindHitView = FindHit & { readonly section?: string | null; readonly rva?: number | null };
+type FindReportView = Omit<FindReport, 'hits'> & { readonly hits: readonly FindHitView[] };
+
+function describeFind(report: FindReportView): string {
     const header = `${report.hits.length} of ${report.total} match(es)${report.truncated ? ' (truncated)' : ''}`;
     if (report.hits.length === 0) {
         return `${header}\n  no matches`;
     }
     const lines = [header];
     for (const hit of report.hits) {
-        lines.push(`  ${hex(hit.offset).padStart(10)} len=${String(hit.length).padStart(4)}  ${hit.preview}`);
+        const mapped =
+            hit.section === undefined
+                ? ''
+                : ` section=${hit.section ?? 'none'} rva=${hit.rva === null || hit.rva === undefined ? 'null' : hex(hit.rva)}`;
+        lines.push(`  ${hex(hit.offset).padStart(10)} len=${String(hit.length).padStart(4)}${mapped}  ${hit.preview}`);
+    }
+    return lines.join('\n');
+}
+
+function normalizeSectionName(name: string): string {
+    return name.replace(/^\./, '').toLowerCase();
+}
+
+function locateSection(sections: readonly Section[], offset: number): Section | null {
+    let low = 0;
+    let high = sections.length - 1;
+    let found: Section | null = null;
+    while (low <= high) {
+        const middle = (low + high) >> 1;
+        if (sections[middle].rawPointer <= offset) {
+            found = sections[middle];
+            low = middle + 1;
+        } else {
+            high = middle - 1;
+        }
+    }
+    if (found === null || found.rawSize === 0 || offset >= found.rawPointer + found.rawSize) {
+        return null;
+    }
+    return found;
+}
+
+/** Adds the owning section and RVA to every hit of a PE / ELF / Mach-O file. */
+function enrichFindReport(
+    report: FindReport,
+    ida: OpenIDA,
+    format: string,
+    sectionFilter: string | undefined,
+): FindReportView {
+    if (format !== 'pe' && format !== 'elf' && format !== 'macho') {
+        return sectionFilter === undefined ? report : { ...report, hits: [], total: 0 };
+    }
+    let sections: readonly Section[];
+    try {
+        sections = [...ida.sections().sections].sort((left, right) => left.rawPointer - right.rawPointer);
+    } catch {
+        return sectionFilter === undefined ? report : { ...report, hits: [], total: 0 };
+    }
+    const requested = sectionFilter === undefined ? undefined : normalizeSectionName(sectionFilter);
+    const hits: FindHitView[] = [];
+    for (const hit of report.hits) {
+        const section = locateSection(sections, hit.offset);
+        let rva: number | null = null;
+        if (section !== null) {
+            rva = section.virtualAddress + (hit.offset - section.rawPointer);
+        } else if (format === 'pe') {
+            try {
+                rva = ida.offsetToRva(hit.offset).rva;
+            } catch {
+                rva = null;
+            }
+        }
+        const sectionName = section?.name ?? null;
+        if (requested !== undefined && (sectionName === null || normalizeSectionName(sectionName) !== requested)) {
+            continue;
+        }
+        hits.push({ ...hit, section: sectionName, rva });
+    }
+    return requested === undefined ? { ...report, hits } : { ...report, hits, total: hits.length };
+}
+
+function describeGrep(report: GrepReport): string {
+    const header = `${report.total} match(es) in ${report.files.length} file(s)${report.truncated ? ' (truncated)' : ''}`;
+    const lines = [header];
+    for (const file of report.files) {
+        for (const hit of file.hits) {
+            const where = hit.line === undefined ? `${file.path}:${hex(hit.offset)}` : `${file.path}:${hit.line}`;
+            lines.push(`${where}: ${hit.preview}`);
+        }
+    }
+    return lines.join('\n');
+}
+
+function describeJsStrings(report: JsStringsScan & { readonly path: string }): string {
+    const header = `${report.strings.length} of ${report.total} string literal(s)${report.truncated ? ' (truncated)' : ''}`;
+    const lines = [header];
+    for (const entry of report.strings) {
+        lines.push(`${String(entry.offset).padStart(8)}  ${entry.value}`);
     }
     return lines.join('\n');
 }
@@ -1915,6 +2011,7 @@ cli
     .option('--limit <count>', 'cli.opt.limit')
     .option('--context <bytes>', 'cli.opt.context')
     .option('--ignore-case', 'cli.opt.ignore-case')
+    .option('--section <name>', 'cli.opt.findSection')
     .actionCtx(async (options, _args, ctx) => {
         const file = input(options);
         if (file === undefined) {
@@ -1944,6 +2041,11 @@ cli
             ctx.fail('open-ida.cli.context', { message: '`--context <bytes>` must be a non-negative integer' });
             return 2;
         }
+        const sectionName = text(options, 'section');
+        if (sectionName !== undefined && sectionName.trim().length === 0) {
+            ctx.fail('open-ida.cli.section', { message: '`--section <name>` must not be empty' });
+            return 2;
+        }
         const findOptions: FindOptions = {
             pattern,
             caseInsensitive: options['ignore-case'] === true,
@@ -1954,10 +2056,137 @@ cli
         const ida = new OpenIDA({ path: file });
         try {
             const report = ida.find(findOptions);
-            ctx.emitResult(report, describeFind(report));
+            const info = ida.info();
+            const enriched = enrichFindReport(report, ida, info.format, sectionName);
+            ctx.emitResult(enriched, describeFind(enriched));
             return 0;
         } finally {
             ida.close();
+        }
+    });
+
+cli
+    .command('grep', 'cli.cmd.grep')
+    .option('--pattern <regex>', 'cli.opt.grepPattern')
+    .option('--glob <pattern>...', 'cli.opt.grepGlob')
+    .option('--ignore-case', 'cli.opt.ignore-case')
+    .option('--context <bytes>', 'cli.opt.grepContext')
+    .option('--limit <count>', 'cli.opt.grepLimit')
+    .option('--max-file-size <bytes>', 'cli.opt.grepMaxFileSize')
+    .option('--inflate <mode>', 'cli.opt.grepInflate')
+    .actionCtx(async (options, _args, ctx) => {
+        const target = input(options);
+        if (target === undefined) {
+            ctx.fail('open-ida.cli.path-required', { message: 'a file or directory is required' });
+            return 2;
+        }
+        const pattern = text(options, 'pattern');
+        if (pattern === undefined || pattern.length === 0) {
+            ctx.fail('cli.err.pattern', { message: '--pattern <regex> is required' });
+            return 2;
+        }
+        const contextText = text(options, 'context');
+        const context = contextText === undefined ? GREP_DEFAULT_CONTEXT : parseNumber(contextText);
+        if (context === undefined) {
+            ctx.fail('open-ida.cli.context', { message: '`--context <bytes>` must be a non-negative integer' });
+            return 2;
+        }
+        const limitText = text(options, 'limit');
+        const limit = limitText === undefined ? GREP_DEFAULT_LIMIT : parseNumber(limitText);
+        if (limit === undefined || limit < 1) {
+            ctx.fail('open-ida.cli.limit', { message: '`--limit <count>` must be a positive integer' });
+            return 2;
+        }
+        const sizeText = text(options, 'max-file-size');
+        const maxFileSize = sizeText === undefined ? GREP_DEFAULT_MAX_FILE_SIZE : parseNumber(sizeText);
+        if (maxFileSize === undefined) {
+            ctx.fail('open-ida.cli.size', { message: '`--max-file-size <bytes>` must be a non-negative integer' });
+            return 2;
+        }
+        const inflate = text(options, 'inflate') ?? 'auto';
+        if (inflate !== 'auto' && inflate !== 'off') {
+            ctx.fail('open-ida.cli.inflate', { message: '`--inflate <mode>` must be auto or off' });
+            return 2;
+        }
+        const globValue = options.glob;
+        const globs = Array.isArray(globValue)
+            ? globValue.filter((value): value is string => typeof value === 'string')
+            : typeof globValue === 'string'
+              ? [globValue]
+              : [];
+        try {
+            const report = await runGrep(target, {
+                pattern,
+                globs,
+                ignoreCase: options['ignore-case'] === true,
+                context,
+                limit,
+                maxFileSize,
+                inflate,
+            });
+            ctx.emitResult(report, describeGrep(report));
+            return 0;
+        } catch (error) {
+            if (error instanceof GrepError) {
+                ctx.fail(error.kind === 'pattern' ? 'open-ida.cli.pattern' : 'open-ida.cli.grep-path', { message: error.message });
+                return 1;
+            }
+            const message = error instanceof Error ? error.message : String(error);
+            ctx.fail('open-ida.cli.grep', { message });
+            return 1;
+        }
+    });
+
+cli
+    .command('js-strings', 'cli.cmd.jsStrings')
+    .option('--min-length <n>', 'cli.opt.jsMinLength')
+    .option('--pattern <regex>', 'cli.opt.jsPattern')
+    .option('--dedupe', 'cli.opt.jsDedupe')
+    .option('--no-dedupe', 'cli.opt.jsNoDedupe')
+    .option('--limit <count>', 'cli.opt.jsLimit')
+    .actionCtx(async (options, _args, ctx) => {
+        const file = input(options);
+        if (file === undefined) {
+            ctx.fail('open-ida.cli.file-required', { message: 'a source file is required' });
+            return 2;
+        }
+        const minText = text(options, 'min-length');
+        const minLength = minText === undefined ? JS_STRINGS_DEFAULT_MIN_LENGTH : parseNumber(minText);
+        if (minLength === undefined) {
+            ctx.fail('open-ida.cli.min', { message: '`--min-length <n>` must be a non-negative integer' });
+            return 2;
+        }
+        const limitText = text(options, 'limit');
+        const limit = limitText === undefined ? JS_STRINGS_DEFAULT_LIMIT : parseNumber(limitText);
+        if (limit === undefined) {
+            ctx.fail('open-ida.cli.limit', { message: '`--limit <count>` must be a non-negative integer' });
+            return 2;
+        }
+        let source: Buffer;
+        try {
+            source = await fs.readFile(file);
+        } catch {
+            ctx.fail('open-ida.cli.io', { message: `cannot read \`${file}\`` });
+            return 1;
+        }
+        try {
+            const scan = extractJsStrings(source, {
+                minLength,
+                pattern: text(options, 'pattern'),
+                dedupe: options['no-dedupe'] !== true,
+                limit,
+            });
+            const report = { path: file, ...scan };
+            ctx.emitResult(report, describeJsStrings(report));
+            return 0;
+        } catch (error) {
+            if (error instanceof JsStringsError) {
+                ctx.fail('open-ida.cli.pattern', { message: error.message });
+                return 1;
+            }
+            const message = error instanceof Error ? error.message : String(error);
+            ctx.fail('open-ida.cli.io', { message });
+            return 1;
         }
     });
 

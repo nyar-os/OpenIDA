@@ -4,6 +4,7 @@
 
 pub(crate) mod binary;
 pub(crate) mod elf;
+pub(crate) mod inspect;
 pub(crate) mod macho;
 pub(crate) mod pe;
 pub(crate) mod scan;

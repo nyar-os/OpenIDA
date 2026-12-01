@@ -168,6 +168,34 @@ fn pe_code_bytes(code: &[u8]) -> Vec<u8> {
     bytes
 }
 
+/// Minimal `PE32+` image whose byte facts are computed by hand in the test:
+/// `.text` alternates `0x00`/`0xff` (entropy exactly 1.0), `.data` is zero
+/// filled (entropy 0.0), and two markers sit in the header padding before the
+/// first raw section so they are visible to the scanners but outside both
+/// section payloads.
+fn observed_pe_bytes() -> Vec<u8> {
+    let mut bytes = vec![0u8; 0x600];
+    bytes[0..2].copy_from_slice(b"MZ");
+    put_u32(&mut bytes, 0x3c, 0x80);
+    bytes[0x80..0x84].copy_from_slice(b"PE\0\0");
+    put_u16(&mut bytes, 0x84, 0x8664);
+    put_u16(&mut bytes, 0x86, 2);
+    put_u16(&mut bytes, 0x94, 0xf0);
+    put_u16(&mut bytes, 0x98, 0x20b);
+    put_u32(&mut bytes, 0x98 + 16, 0x1000);
+    put_u64(&mut bytes, 0x98 + 24, 0x1_4000_0000);
+    put_u32(&mut bytes, 0x98 + 56, 0x2000);
+    put_u32(&mut bytes, 0x98 + 60, 0x200);
+    put_section(&mut bytes, 0x188, b".data", 0x100, 0x2000, 0x200, 0x400, 0xc000_0040);
+    put_section(&mut bytes, 0x1b0, b".text", 0x200, 0x1000, 0x200, 0x200, 0x6000_0020);
+    bytes[0x1e0..0x1ec].copy_from_slice(b"OPENIDA-MARK");
+    bytes[0x1f0..0x1f8].copy_from_slice(b"W\0i\0d\0e\0");
+    for (index, byte) in bytes[0x200..0x400].iter_mut().enumerate() {
+        *byte = if index % 2 == 0 { 0x00 } else { 0xff };
+    }
+    bytes
+}
+
 fn elf64_bytes() -> Vec<u8> {
     let mut bytes = vec![0u8; 0x400];
     bytes[0..4].copy_from_slice(b"\x7fELF");
@@ -266,6 +294,112 @@ fn pe_header_sections_and_rva_mapping() {
     assert_eq!(view.rva_to_offset(0x2010).unwrap(), 0x410);
     let error = view.rva_to_offset(0x9000).unwrap_err();
     assert_eq!(error.code(), "binary/range");
+}
+
+#[test]
+fn pe_facts_and_byte_observation_chain() {
+    let file = TempFile::new("pe-observe");
+    file.write(&observed_pe_bytes());
+    let view = BinaryView::open(file.path()).expect("open observed PE");
+
+    assert_eq!(view.format(), ida_domain::BinaryFormat::Pe);
+    assert_eq!(view.architecture(), ida_domain::Architecture::X64);
+    assert_eq!(view.size(), 0x600);
+    let info = view.info().expect("PE info");
+    assert_eq!(info.magic.as_deref(), Some("PE32+"));
+    assert_eq!(info.entry_rva, Some(0x1000));
+    assert_eq!(info.entry, Some(0x1_4000_1000));
+    assert_eq!(info.image_base, Some(0x1_4000_0000));
+    assert_eq!(info.section_count, 2);
+
+    let sections = view.sections().expect("PE sections");
+    assert_eq!(sections.len(), 2);
+    assert_eq!(sections[0].name, ".data");
+    assert_eq!(sections[0].virtual_address, 0x2000);
+    assert_eq!(sections[0].raw_pointer, 0x400);
+    assert!(sections[0].readable && sections[0].writable && !sections[0].executable);
+    assert_eq!(sections[1].name, ".text");
+    assert_eq!(sections[1].virtual_address, 0x1000);
+    assert_eq!(sections[1].raw_pointer, 0x200);
+    assert_eq!(sections[1].raw_size, 0x200);
+    assert!(sections[1].readable && sections[1].executable && !sections[1].writable);
+
+    let strings = view
+        .strings_encoded(&StringsOptions { encoding: StringEncoding::Both, ..StringsOptions::default() })
+        .expect("encoded strings");
+    assert_eq!(strings.encoding, StringEncoding::Both);
+    assert_eq!(strings.min_length, 4);
+    assert_eq!(strings.total, 4);
+    assert!(!strings.truncated);
+    let hits: Vec<(u64, u64, StringEncoding, &str)> =
+        strings.hits.iter().map(|hit| (hit.offset, hit.length, hit.encoding, hit.value.as_str())).collect();
+    assert_eq!(
+        hits,
+        vec![
+            (0x188, 5, StringEncoding::Ascii, ".data"),
+            (0x1b0, 5, StringEncoding::Ascii, ".text"),
+            (0x1e0, 12, StringEncoding::Ascii, "OPENIDA-MARK"),
+            (0x1f0, 8, StringEncoding::Utf16Le, "Wide"),
+        ]
+    );
+
+    let ascii = view.search(&SearchOptions::new(SearchMode::Ascii, "OPENIDA-MARK")).expect("ascii search");
+    assert_eq!(ascii.total, 1);
+    assert_eq!(ascii.hits[0].offset, 0x1e0);
+    let hex = view.search(&SearchOptions::new(SearchMode::Hex, "4d 5a")).expect("hex search");
+    assert_eq!(hex.total, 1);
+    assert_eq!(hex.hits[0].offset, 0);
+    let wide = view.search(&SearchOptions::new(SearchMode::Utf16Le, "Wide")).expect("utf16 search");
+    assert_eq!(wide.total, 1);
+    assert_eq!(wide.hits[0].offset, 0x1f0);
+
+    let found = view
+        .find(&FindOptions { pattern: "OPENIDA-[A-Z]+".into(), context: 12, ..FindOptions::default() })
+        .expect("byte-regex find");
+    assert_eq!(found.pattern, "OPENIDA-[A-Z]+");
+    assert_eq!(found.total, 1);
+    assert_eq!(found.hits[0].offset, 0x1e0);
+    assert_eq!(found.hits[0].length, 12);
+    assert_eq!(found.hits[0].preview, "OPENIDA-MARK");
+    assert!(!found.truncated);
+
+    let entropy = view.entropy().expect("entropy");
+    assert_eq!(entropy.file_size, 0x600);
+    assert_eq!(entropy.sections.len(), 2);
+    assert_eq!(entropy.sections[0].name, ".data");
+    assert_eq!(entropy.sections[0].offset, 0x400);
+    assert_eq!(entropy.sections[0].entropy, 0.0);
+    assert_eq!(entropy.sections[1].name, ".text");
+    assert_eq!(entropy.sections[1].offset, 0x200);
+    assert_eq!(entropy.sections[1].entropy, 1.0);
+    assert!(entropy.overlay.is_none(), "the file ends exactly at the last section payload");
+}
+
+#[test]
+fn truncated_pe_and_out_of_range_ranges_fail_predictably() {
+    let bytes = observed_pe_bytes();
+
+    let prefix = BinaryView::from_bytes("truncated.exe", bytes[..0x100].to_vec());
+    assert_eq!(prefix.format(), ida_domain::BinaryFormat::Unknown);
+    assert_eq!(prefix.size(), 0x100);
+    assert_eq!(prefix.sections().unwrap_err().code(), "binary/unsupported");
+    let strings = prefix
+        .strings_encoded(&StringsOptions { encoding: StringEncoding::Both, ..StringsOptions::default() })
+        .expect("strings over the truncated prefix");
+    assert_eq!(strings.total, 0);
+    assert!(!strings.truncated);
+    let found =
+        prefix.find(&FindOptions { pattern: "OPENIDA".into(), ..FindOptions::default() }).expect("find over the prefix");
+    assert_eq!(found.total, 0);
+
+    let halved = BinaryView::from_bytes("halved.exe", bytes[..0x300].to_vec());
+    assert_eq!(halved.read_bytes(0x200, 0x100).expect("range inside the file").len(), 0x100);
+    assert_eq!(halved.read_bytes(0x200, 0x200).unwrap_err().code(), "binary/range");
+
+    let output = TempFile::new("pe-observe-out");
+    let outside = halved.dump(&DumpOptions { offset: 0x2f0, length: 0x20, output: output.path().display().to_string() });
+    assert_eq!(outside.unwrap_err().code(), "binary/range");
+    assert!(!output.path().exists(), "a rejected dump must not create the output file");
 }
 
 #[test]

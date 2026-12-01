@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// One symbol decoded from the dyld export trie.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOExport {
     /// Accumulated symbol name.
     pub name: String,
@@ -28,7 +27,6 @@ pub struct MachOExport {
 
 /// Bounded listing of symbols from the dyld export trie.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOExportsReport {
     /// Whether the image carries an export trie.
     pub present: bool,

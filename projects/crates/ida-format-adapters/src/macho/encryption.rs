@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// Mach-O encryption information from `LC_ENCRYPTION_INFO` or `LC_ENCRYPTION_INFO_64`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOEncryptionReport {
     /// Whether the image carries an encryption info load command.
     pub present: bool,

@@ -6,6 +6,12 @@
 //! container signatures this tool can name (NSIS, PyInstaller, 7z, ZIP, RAR,
 //! CAB, XZ, zstd, bzip2, gzip, SQLite, `ar`, PNG/JPEG/GIF and validated PE
 //! images) and stops at a fixed cap instead of returning an unbounded list.
+//!
+//! This is a thin projection, not a second parser: the overlay range and
+//! entropy come from `data-binary-inspect` (`dump::window`, `entropy::range`)
+//! and the section table is the format owner's fact. Only the signature kind
+//! table, its per-kind caps and the `container`/`detail` verdict are OpenIDA
+//! policy, so they stay here.
 
 use std::collections::HashMap;
 
@@ -28,7 +34,6 @@ const PYINSTALLER_COOKIE: &[u8] = b"MEI\x0c\x0b\x0a\x0b\x0e";
 
 /// One container or archive signature found inside the overlay.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct OverlaySignature {
     /// Absolute file offset of the signature.
     pub offset: u64,
@@ -40,7 +45,6 @@ pub struct OverlaySignature {
 
 /// Anatomy of the bytes that follow the last `PE` section payload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct OverlayReport {
     /// Whether the file carries any bytes after the last section payload.
     pub present: bool,
@@ -73,13 +77,7 @@ pub fn analyze(session: &BinarySession) -> Result<OverlayReport> {
     }
 
     let file_size = session.size();
-    let end = session
-        .sections()?
-        .iter()
-        .map(|section| section.raw_pointer.saturating_add(section.raw_size))
-        .max()
-        .unwrap_or(0)
-        .min(file_size);
+    let end = crate::containers::entropy::payload_end(&session.sections()?, file_size);
 
     if end >= file_size {
         return Ok(OverlayReport {

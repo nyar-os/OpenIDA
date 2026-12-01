@@ -1,6 +1,6 @@
 {
     "name": "@wae/open-ida",
-    "version": "0.0.0",
+    "version": "0.0.3",
     "private": true,
     "description": "Binary inspection on one engine: headers, sections, strings, hex and safe patches",
     "license": "Apache-2.0",
@@ -26,7 +26,7 @@
     "scripts": {
         "build": "tsc -p tsconfig.json",
         "typecheck": "tsc -p tsconfig.json --noEmit",
-        "test": "tsc -p tsconfig.test.json && node --test dist-test/tests/smoke.test.js"
+        "test": "tsc -p tsconfig.test.json && tsc -p tsconfig.json && node --test dist-test/tests/smoke.test.js dist-test/tests/cli-tools.test.js"
     },
     "keywords": [
         "binary",

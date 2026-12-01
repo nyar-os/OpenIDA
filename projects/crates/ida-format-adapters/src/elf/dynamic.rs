@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// Dynamic linking facts of one ELF image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfDynamicReport {
     /// Whether a `PT_DYNAMIC` segment exists.
     pub present: bool,

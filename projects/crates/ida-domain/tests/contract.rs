@@ -1,8 +1,9 @@
 //! Product contract tests.
 //!
-//! Capabilities, the stable error codes and the wire defaults every report
-//! option carries. These assertions are the published contract; changing a
-//! code or a serde name must fail here first.
+//! Capabilities, the stable error codes and the domain defaults every report
+//! option carries. These assertions pin the domain surface; the JavaScript key
+//! spelling of a migrated verb is pinned by the binding's private DTO tests,
+//! because the domain uses natural `snake_case` names.
 
 use std::{
     fs,
@@ -104,22 +105,22 @@ fn unknown_file_reports_unknown_and_refuses_mapping() {
 }
 
 #[test]
-fn strings_options_use_camel_case_defaults() {
+fn strings_options_use_domain_defaults() {
     let defaults = serde_json::from_str::<StringsOptions>("{}").expect("default options");
     assert_eq!(defaults, StringsOptions::default());
     assert_eq!(defaults.min_length, 4);
     assert_eq!(defaults.limit, 100);
     assert_eq!(defaults.encoding, StringEncoding::Ascii);
 
-    let parsed = serde_json::from_str::<StringsOptions>(r#"{"minLength": 2, "limit": 5, "encoding": "both"}"#)
-        .expect("camelCase options");
+    let parsed =
+        serde_json::from_str::<StringsOptions>(r#"{"min_length": 2, "limit": 5, "encoding": "both"}"#).expect("domain options");
     assert_eq!(parsed.min_length, 2);
     assert_eq!(parsed.limit, 5);
     assert_eq!(parsed.encoding, StringEncoding::Both);
 
     let report = BinaryView::from_bytes("json.bin", b"text".to_vec()).strings_encoded(&parsed).expect("json strings");
     let value = serde_json::to_value(&report).expect("report json");
-    assert_eq!(value["minLength"], 2);
+    assert_eq!(value["min_length"], 2);
     assert_eq!(value["limit"], 5);
     assert_eq!(value["encoding"], "both");
     assert_eq!(value["hits"][0]["encoding"], "ascii");
@@ -129,7 +130,7 @@ fn strings_options_use_camel_case_defaults() {
 fn engine_options_round_trip_through_json() {
     let file = TempFile::new("engine-json");
     file.write(b"\x00engine\x00");
-    let raw = serde_json::json!({ "path": file.path(), "minStringLen": 2 }).to_string();
+    let raw = serde_json::json!({ "path": file.path(), "min_string_len": 2 }).to_string();
     let engine = OpenIda::from_options_json(&raw).expect("engine from json");
     assert_eq!(engine.options().min_string_len, 2);
     assert_eq!(engine.options().strings_limit, Some(100));
@@ -169,29 +170,29 @@ fn hex_parser_accepts_common_separators() {
 }
 
 #[test]
-fn find_options_use_camel_case_defaults() {
-    let defaults: FindOptions = serde_json::from_str(r#"{ "pattern": "ab" }"#).expect("minimal wire options");
+fn find_options_use_domain_defaults() {
+    let defaults: FindOptions = serde_json::from_str(r#"{ "pattern": "ab" }"#).expect("minimal domain options");
     assert!(!defaults.case_insensitive);
     assert_eq!(defaults.skip, 0);
     assert_eq!(defaults.limit, Some(100));
     assert_eq!(defaults.context, 80);
 
     let wire = serde_json::to_value(FindOptions::default()).expect("serialize options");
-    assert!(wire.get("caseInsensitive").is_some());
+    assert!(wire.get("case_insensitive").is_some());
     assert!(serde_json::from_str::<FindOptions>("{}").is_err(), "the pattern is required");
 
     let view = BinaryView::from_bytes("find-wire.bin", b"ab\x00cd".to_vec());
     let report = view.find(&defaults).expect("wire find");
     let value = serde_json::to_value(&report).expect("serialize report");
-    assert_eq!(value["caseInsensitive"], false);
+    assert_eq!(value["case_insensitive"], false);
     assert_eq!(value["hits"][0]["offset"], 0);
     assert_eq!(value["hits"][0]["length"], 2);
     assert_eq!(value["hits"][0]["preview"], "ab.cd");
 }
 
 #[test]
-fn carve_options_use_camel_case_defaults() {
-    let defaults: CarveOptions = serde_json::from_str(r#"{ "marker": "ab" }"#).expect("minimal wire options");
+fn carve_options_use_snake_case_defaults() {
+    let defaults: CarveOptions = serde_json::from_str(r#"{ "marker": "ab" }"#).expect("minimal domain options");
     assert_eq!(defaults.min_region, 200);
     assert_eq!(defaults.max_region, 262_144);
     assert_eq!(defaults.expand_left, 4_096);
@@ -202,7 +203,20 @@ fn carve_options_use_camel_case_defaults() {
     let view = BinaryView::from_bytes("carve-wire.bin", b"ab".to_vec());
     let report = view.carve(&defaults).expect("wire carve");
     let value = serde_json::to_value(&report).expect("serialize report");
-    assert_eq!(value["minRegion"], 200);
-    assert_eq!(value["expandLeft"], 4_096);
-    assert_eq!(value["outputDir"], serde_json::Value::Null);
+    assert_eq!(value["min_region"], 200);
+    assert_eq!(value["expand_left"], 4_096);
+    assert_eq!(value["output_dir"], serde_json::Value::Null);
+}
+
+#[test]
+fn stable_codes_are_pinned_by_literal() {
+    assert_eq!(IdaError::parse("x").code(), "binary/parse");
+    assert_eq!(IdaError::range("x").code(), "binary/range");
+    assert_eq!(IdaError::unsupported("x").code(), "binary/unsupported");
+    assert_eq!(IdaError::io("x").code(), "binary/io");
+    assert_eq!(IdaError::budget("x").code(), "binary/budget");
+    assert_eq!(IdaError::handle_invalid("x").code(), "handle/invalid");
+
+    assert_eq!(IdaError::parse("bad header").to_string(), "binary/parse: bad header");
+    assert_eq!(IdaError::range("offset 9").message(), "offset 9");
 }

@@ -35,11 +35,10 @@ fn default_context() -> usize {
 
 /// Inputs of one [`crate::OpenIda::find`] call.
 ///
-/// Serialized as JSON with camelCase keys, so `{ "pattern": "marker-[0-9]",
-/// "caseInsensitive": true }` is the wire form the addon and the TypeScript
-/// client both use.
+/// A domain request with natural `snake_case` fields. The JavaScript wire names
+/// (`caseInsensitive`, ...) belong to the private request DTO in the Node-API
+/// crate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FindOptions {
     /// Regular expression evaluated against the raw file bytes.
     pub pattern: String,
@@ -66,7 +65,6 @@ impl Default for FindOptions {
 
 /// One regex match with its position and a printable preview.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FindHit {
     /// File offset where the match starts.
     pub offset: u64,
@@ -78,8 +76,10 @@ pub struct FindHit {
 }
 
 /// Bounded result of one [`crate::OpenIda::find`] call.
+///
+/// `snake_case` like the rest of the domain; the Node-API response DTO mirrors
+/// it with the frozen camelCase JavaScript keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FindReport {
     /// Pattern that was compiled and evaluated.
     pub pattern: String,

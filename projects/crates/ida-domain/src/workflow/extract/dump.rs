@@ -6,6 +6,10 @@
 //! `data-binary-inspect::dump::window`, which keeps the `binary/range` policy:
 //! a range that runs past the end of the file is rejected and nothing is
 //! written. Requests above 64 MiB are clamped to the cap.
+//!
+//! Only the file publishing step (the write to `options.output` and the
+//! `written` count) belongs to the product; the window itself is the upstream
+//! implementation, not a local copy.
 
 use std::path::Path;
 
@@ -19,11 +23,9 @@ const MAX_DUMP_LENGTH: usize = 64 * 1024 * 1024;
 
 /// Inputs of one [`crate::OpenIda::dump`] call.
 ///
-/// Serialized as JSON with camelCase keys, so `{ "offset": 1024, "length": 256,
-/// "output": "range.bin" }` is the wire form the addon and the TypeScript
-/// client both use.
+/// Fields keep their natural `snake_case` names; the Node-API binding owns the
+/// JavaScript key spelling.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DumpOptions {
     /// File offset of the first byte to export.
     pub offset: u64,
@@ -35,7 +37,6 @@ pub struct DumpOptions {
 
 /// Result of one [`crate::OpenIda::dump`] call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DumpReport {
     /// File offset the export started at.
     pub offset: u64,
