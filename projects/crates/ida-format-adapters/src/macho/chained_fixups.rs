@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// One import entry of the `LC_DYLD_CHAINED_FIXUPS` table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOChainedImport {
     /// Library ordinal; negative values are special ordinals such as `-2` (flat lookup).
     pub lib_ordinal: i32,
@@ -28,7 +27,6 @@ pub struct MachOChainedImport {
 
 /// Decoded `dyld_chained_fixups_header`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOChainedFixupsHeader {
     /// Structural version recorded by the linker; currently `0`.
     pub fixups_version: u32,
@@ -48,7 +46,6 @@ pub struct MachOChainedFixupsHeader {
 
 /// Summary of `LC_DYLD_CHAINED_FIXUPS`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOChainedFixupsReport {
     /// Whether the image carries an `LC_DYLD_CHAINED_FIXUPS` command.
     pub present: bool,

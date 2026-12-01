@@ -92,6 +92,7 @@ are rejected, and a fat Mach-O is a slice table rather than a thin image.
 | `binary/range`               | The offset or length is outside the file. Re-check the value.                      |
 | `binary/unsupported`         | The format or architecture is not implemented. Do not substitute another analysis. |
 | `binary/io`                  | Read/write failure or an unknown engine message. Report the original error.        |
+| `binary/budget`              | A declared length exceeds a decoder byte budget. Report it, do not retry larger.   |
 | `handle/invalid`             | The session is closed. Open a new one.                                             |
 | `capability/not-implemented` | The addon is absent or the route is declared unsupported. Do not invent a result.  |
 
@@ -127,19 +128,22 @@ Branch on `code`, never on message text. CLI usage failures add
 |------------------------------|--------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------|
 | `projects/crates/ida-domain` | Session defaults, `OpenIda`/`BinaryView`, capabilities, stable error re-export, workflows (`inspect`, `compare`, `disassemble`, `patch`, `extract`) | Format decoders, byte-observation algorithms that Boost owns, Node-API |
 | `projects/crates/ida-format-adapters` | Format projections `pe`, `elf`, `macho`, `python`, `containers`, and the shared `IdaError`/`Result` | Session policy, workflow ordering, Node-API                          |
-| `projects/crates/ida-napi`   | JSON-in/JSON-out exports and the WebView host                                                                 | Inspection policy, message parsing, report reshaping                  |
+| `projects/crates/ida-napi`   | JSON-in/JSON-out exports, the private request/response DTOs and the WebView host | Inspection policy, message parsing, report reshaping                  |
 
-x86/x64 decoding is no longer a product crate: `data-binary-x64` at `boost.rs`
-`3e865d5c` owns it behind the non-default `decode` feature, and the in-repo
-`projects/crates/ida-x86` crate was deleted in batch 3. Brotli,
-DEFLATE/zlib/gzip and LZMA are owned by `data-compression` at the same revision;
-`ida-brotli` and `ida-inflate` no longer exist. Batch 4 also moved every PE
-directory, the ELF program-header/dynamic/note facts, the Mach-O identity and
-extended load-command facts and the `.pyc`/PyInstaller/NSIS/`asar`/Tauri
-containers to `data-binary-pe`, `data-binary-mach-o` and the new
-`data-binary-container`; only the overlay policy, the `unpack`/`carve` verbs,
-byte-regex `find` and the format gaps listed in `architecture.md` stay
-product-local.
+A domain workflow only assembles a report: it takes format facts from
+`ida-format-adapters` and shared byte observation from Boost, and holds neither
+a decoder nor a second copy of an algorithm an owner already provides.
+
+x86/x64 decoding is no longer a product crate: `data-binary-x64` owns it behind
+the non-default `decode` feature, and the in-repo `projects/crates/ida-x86`
+crate was deleted in batch 3. Brotli, DEFLATE/zlib/gzip and LZMA are owned by
+`data-compression`; `ida-brotli` and `ida-inflate` no longer exist. Batch 4 also
+moved every PE directory, the ELF program-header/dynamic/note facts, the Mach-O
+identity and extended load-command facts and the
+`.pyc`/PyInstaller/NSIS/`asar`/Tauri containers to `data-binary-pe`,
+`data-binary-mach-o` and `data-binary-container`; only the overlay policy, the
+`unpack`/`carve` verbs, byte-regex `find` and the format gaps listed in
+`architecture.md` stay product-local.
 
 The production dependency direction is `open-ida-napi -> ida-domain ->
 ida-format-adapters -> boost data-* crates`. `ida-format-adapters` lists
@@ -148,16 +152,36 @@ through `BinaryView`; do not make it a normal dependency. Directory constraints
 are in `architecture.md`; in short, one file per verb or per format projection
 and no `misc.rs`/`utils.rs` catch-all.
 
+Dependency rules: every cross-repository dependency names a full git `rev`.
+Branches, tags and floating references are forbidden, and so are path
+dependencies on sibling repositories. A local `[patch]` overlay is a development
+convenience, never proof that the pinned `rev` resolves.
+
+## Naming rules
+
+Rust domain, adapter and workflow types use natural `snake_case`. Only the
+private DTOs in `ida-napi/src/commands/` may spell JavaScript keys, and they
+must map each nested object and enum explicitly. The DTOs cover `binary_open`,
+`binary_strings_encoded`, `binary_find`, `binary_disasm`, `binary_carve`,
+`binary_inflate`, `binary_unpack` and the PE/ELF/Mach-O/container reports. A
+key closes only when the JavaScript contract is re-versioned and the SDK, CLI,
+WebView page and DTO change together. A camelCase attribute in `ida-domain` or
+`ida-format-adapters` is a regression, not a precedent.
+
 ## Error transport
 
 An operation fails with `ida_domain::IdaError`, which is
 `ida_format_adapters::error::IdaError` re-exported. It carries a stable `code`
-and a message. N-API serialises `"{code}: {message}"` and never derives or
-rewrites the code from the message; the SDK splits the prefix for display only
-and keeps branching on the code. Typed parameters are the target, not the
-current state: do not parse the message to recover an offset or a length, and do
-not change the code + message shape until the wiring pass introduces the typed
-payload.
+and a message. The code is derived from a private failure variant, so a caller
+cannot pass an arbitrary code: build a failure with `parse`, `range`,
+`unsupported`, `io`, `budget` or `handle_invalid`. An owner failure goes through
+the crate-private `from_owner`, which maps the owner's documented code and
+degrades an unknown one to `binary/io`. N-API serialises `"{code}: {message}"`
+and never derives or rewrites the code from the message; the SDK splits the
+prefix for display only and keeps branching on the code. Typed parameters are
+the target, not the current state: do not parse the message to recover an offset
+or a length, and do not change the code + message shape until the wiring pass
+introduces the typed payload.
 
 ## Capability status
 
@@ -166,7 +190,7 @@ payload.
 - Migrated and consumed: container headers, sections, imports, exports,
   symbols, search, hexdump, RVA mapping, the atomic patch writer, the
   bounded DEFLATE/zlib/gzip envelopes and hex/base64 transforms.
-- Migrated to the format owners at `boost.rs` `3e865d5c`: every PE directory
+- Migrated to the format owners: every PE directory
   (`data-binary-pe::pe::read_*`), the ELF program headers, dynamic table, notes
   and `.symtab` (`data-binary-pe::elf::read_*`), the Mach-O image identity,
   fat slices, exports, chained fixups, function starts, code signature, bind
@@ -178,25 +202,23 @@ payload.
   `architecture.md` lists the remaining product-local items: overlay policy,
   the `unpack`/`carve` verbs, byte-regex `find`, the Mach-O binding-list bound
   and the windowed PyInstaller cookie adapter.
-- Migrated to `data-binary-inspect` at `boost.rs` `3e865d5c`: byte diff,
-  encoded string extraction, the dump range window, entropy ranges and
-  `parse_hex`.
-- Migrated to `data-compression` at `boost.rs` `3e865d5c`: DEFLATE/zlib/gzip
-  through `Envelope::{Raw,Zlib,Gzip}` and the per-envelope
+- Migrated to `data-binary-inspect`: byte diff, encoded string extraction, the
+  dump range window, entropy ranges and `parse_hex`.
+- Migrated to `data-compression`: DEFLATE/zlib/gzip through
+  `Envelope::{Raw,Zlib,Gzip}` and the per-envelope
   `Deflate`/`Zlib`/`Gzip::decode_bounded`, called by the `nsis` container, the
   PyInstaller `CArchive`/`PYZ` decoder and the `inflate` workflow. The in-repo
   `projects/crates/ida-inflate` crate was deleted.
-- Migrated to `data-compression` at `boost.rs` `3e865d5c` with the non-default
-  `brotli` feature: `Brotli::decode_bounded` drives the Tauri v2 embedded-asset
-  decode, now inside `data-binary-container::tauri`, which keeps the 64 MiB
-  output cap and rejects a blob that stops early or leaves trailing bytes. The
-  in-repo `projects/crates/ida-brotli` crate and the external `brotli`
-  dev-dependency were deleted (batch 2); tests use fixed Node.js 24 vectors.
-- Migrated to `data-binary-x64` at `boost.rs` `3e865d5c` with the non-default
-  `decode` feature: `decode::{Decoder, Instruction, Syntax}` drives
-  `workflow/disassemble.rs`, and the former in-repo `projects/crates/ida-x86`
-  crate was deleted (batch 3). The decoder suite moved to
-  `ida-domain/tests/decode.rs`.
+- Migrated to `data-compression` with the non-default `brotli` feature:
+  `Brotli::decode_bounded` drives the Tauri v2 embedded-asset decode, now inside
+  `data-binary-container::tauri`, which keeps the 64 MiB output cap and rejects
+  a blob that stops early or leaves trailing bytes. The in-repo
+  `projects/crates/ida-brotli` crate and the external `brotli` dev-dependency
+  were deleted (batch 2); tests use fixed Node.js vectors.
+- Migrated to `data-binary-x64` with the non-default `decode` feature:
+  `decode::{Decoder, Instruction, Syntax}` drives `workflow/disassemble.rs`,
+  and the former in-repo `projects/crates/ida-x86` crate was deleted (batch 3).
+  The decoder suite moved to `ida-domain/tests/decode.rs`.
 - Kept local with an owner gap: byte-regex `find` (upstream `find` is
   literal-only and has no context preview), the overlay signature scan (product
   policy over `dump::window`), and the items listed in the `architecture.md`
@@ -208,22 +230,40 @@ payload.
 ## Verification
 
 ```bash
-cargo test --workspace                 # domain contract/workflows/decode + adapter projections
-cargo check --workspace --all-targets  # zero warnings
-cargo tree -e normal,build,dev -i iced-x86  # must print nothing (no iced-x86 dependency)
+cargo test -p ida-domain
+cargo test -p ida-format-adapters
+cargo check -p open-ida-napi
 cargo fmt -p ida-domain -p ida-format-adapters -p open-ida-napi -- --check
 cargo clippy -p ida-domain -p ida-format-adapters -p open-ida-napi --all-targets -- -D warnings
 pnpm typecheck                         # when node_modules exists
 ```
 
-Tests are layered: `ida-domain/tests/contract.rs` pins capabilities, codes and
-wire defaults; `ida-domain/tests/workflows.rs` drives product verbs;
-`ida-domain/tests/decode.rs` pins the migrated `data_binary_x64::decode`
-assertions; `ida-domain/tests/brotli.rs` pins the migrated Brotli assertions and
-the bounded product contract over fixed Node.js 24 vectors in
-`ida-domain/tests/brotli_fixtures/mod.rs`; `ida-format-adapters/tests/projection.rs`
-pins format fact shapes; and `ida-format-adapters/tests/pyc_opcodes.rs` pins the
-opcode tables. Do not put a test file under `src`.
+Tests are layered. Boost keeps only a lightweight smoke check per capability:
+one fixed, in-memory, self-contained input and, when needed, one basic rejection
+path. Detailed format corpora and variant/truncation/budget matrices belong to
+the downstream product, which consumes the pinned upstream revision and keeps
+its own independent oracle.
+
+- `ida-domain/tests/contract.rs` pins capabilities, codes and domain defaults,
+  where the migrated verbs use `snake_case`.
+- `ida-domain/tests/workflows.rs` drives product verbs, including the inline
+  minimal-PE chain that asserts format, sections, strings, search, byte-regex
+  find and entropy against hand-computed values plus the truncated/out-of-range
+  failure path.
+- `ida-domain/tests/decode.rs` pins the migrated `data_binary_x64::decode`
+  assertions.
+- `ida-domain/tests/brotli.rs` pins the migrated Brotli assertions and the
+  bounded product contract over fixed Node.js vectors in
+  `ida-domain/tests/brotli_fixtures/mod.rs`.
+- The private DTO unit tests in `ida-napi/src/commands/` pin the frozen
+  JavaScript keys of the migrated requests and reports.
+- `ida-format-adapters/tests/projection.rs` pins format fact shapes,
+  `ida-format-adapters/tests/pyc_opcodes.rs` pins the opcode tables, and
+  `ida-format-adapters/tests/native_exec.rs` runs a generated minimal PE/ELF on
+  the host platform that can load it.
+
+Do not put a test file under `src` other than the private DTO unit tests that
+must stay next to the wire mapping.
 
 ## Key files
 
@@ -241,3 +281,22 @@ opcode tables. Do not put a test file under `src`.
 | `projects/packages/open-ida-skills/skills/open-ida/SKILL.md` | The packaged skill.                      |
 
 The implemented surface is exactly what `open-ida capabilities` reports.
+
+## Second-round acceptance gates (2026-11-27)
+
+- Boost is pinned by a full 40-character `rev`. Never add a path dependency, a
+  branch or a tag. `data-compression` enables `lzma`, `deflate` and `brotli`;
+  `data-binary-x64` enables `decode`.
+- The production closure must stay free of `iced-x86`, `brotli`, `miniz_oxide`,
+  `flate2`, `lzma-rs`, `xz2`, `zstd` and `bzip2`. Verify with
+  `cargo tree -e normal,build,dev -i <crate>` and a `Cargo.lock` name check.
+- `data-binary-container` owns PYC, PyInstaller, ASAR, NSIS and Tauri v2. Do not
+  add a parser for any of them, and do not enable a new container variant
+  without an owner decision. `data-unity-serialized` and `wxapkg` are not IDA
+  capabilities.
+- Detailed PE/ELF/Brotli assertions live in `ida-domain/tests/brotli.rs`,
+  `ida-domain/tests/decode.rs`, `ida-domain/tests/workflows.rs` and
+  `ida-format-adapters/tests/{projection,pyc_opcodes,native_exec}.rs`; Boost
+  keeps only per-capability smoke. A missing fixture is a failure, not a skip.
+- JavaScript keys stay frozen in the private `ida-napi` DTOs. Domain and
+  adapter types never carry a camelCase serde attribute.

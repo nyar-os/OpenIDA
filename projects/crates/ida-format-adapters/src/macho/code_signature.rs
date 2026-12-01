@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// One decoded `CodeDirectory` blob.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOCodeDirectory {
     /// Blob format version, such as `0x20200`.
     pub version: u32,
@@ -40,7 +39,6 @@ pub struct MachOCodeDirectory {
 
 /// Embedded signature summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOCodeSignatureReport {
     /// Whether the image has an `LC_CODE_SIGNATURE` command.
     pub present: bool,

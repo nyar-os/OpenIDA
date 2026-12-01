@@ -14,7 +14,6 @@ use crate::{IdaError, Result};
 
 /// One architecture slice of a fat/universal Mach-O.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSlice {
     /// Zero-based position in the fat architecture table.
     pub index: usize,
@@ -36,7 +35,6 @@ pub struct MachOSlice {
 
 /// Fat/universal Mach-O architecture table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSlicesReport {
     /// Whether the fat header uses the 64-bit `fat_arch_64` layout.
     pub is_fat64: bool,
@@ -75,7 +73,6 @@ pub fn slices(session: &BinarySession) -> Result<MachOSlicesReport> {
 
 /// One fat slice written to a caller-chosen path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSliceExtraction {
     /// Zero-based position in the fat architecture table.
     pub index: usize,

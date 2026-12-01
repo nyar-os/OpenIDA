@@ -13,7 +13,6 @@ use crate::{IdaError, Result};
 
 /// Decoded `NT_GNU_ABI_TAG` description.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfAbiTag {
     /// Target operating system recorded by the tag.
     pub os: String,
@@ -27,7 +26,6 @@ pub struct ElfAbiTag {
 
 /// One entry of a `NT_GNU_PROPERTY_TYPE_0` note.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfGnuProperty {
     /// Stable property name, or `0x<type>` for an unknown value.
     pub property_type: String,
@@ -39,7 +37,6 @@ pub struct ElfGnuProperty {
 
 /// One note record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfNote {
     /// Note owner without its NUL terminator, such as `GNU`.
     pub owner: String,
@@ -54,7 +51,6 @@ pub struct ElfNote {
 
 /// ELF note facts of one image.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfNotesReport {
     /// Whether at least one note region exists.
     pub present: bool,

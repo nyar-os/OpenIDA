@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// One binding decoded from a classic dyld bind opcode stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOBinding {
     /// Stream the binding came from: `bind`, `weak` or `lazy`.
     pub stream: String,
@@ -35,7 +34,6 @@ pub struct MachOBinding {
 
 /// Bounded listing of the classic dyld bind opcode streams.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOBindingsReport {
     /// Whether the image carries an `LC_DYLD_INFO` or `LC_DYLD_INFO_ONLY` command.
     pub present: bool,

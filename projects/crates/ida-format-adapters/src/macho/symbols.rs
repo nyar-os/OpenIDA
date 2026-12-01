@@ -13,7 +13,6 @@ use crate::{IdaError, Result};
 
 /// One `nlist` entry of the `LC_SYMTAB` symbol table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSymbol {
     /// Name resolved through the string table; empty when the index is out of range.
     pub name: String,
@@ -34,7 +33,6 @@ pub struct MachOSymbol {
 
 /// Bounded listing of [`MachOSymbol`] values from `LC_SYMTAB`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSymbolsReport {
     /// Symbols that survived the limit.
     pub symbols: Vec<MachOSymbol>,

@@ -9,6 +9,10 @@
 //! second tool. The scan stays inside the engine's bounded-report policy:
 //! the number of examined matches is capped, duplicates are folded by region
 //! start and `truncated` marks a scan the limit stopped early.
+//!
+//! No upstream implementation is duplicated: `data-binary-inspect::find` is a
+//! literal matcher without printable-run expansion, so the byte-regex marker
+//! scan and the region assembly stay product-local.
 
 use std::{collections::HashSet, path::Path};
 
@@ -49,11 +53,9 @@ fn default_limit() -> usize {
 
 /// Inputs of one [`crate::OpenIda::carve`] call.
 ///
-/// Serialized as JSON with camelCase keys, so `{ "marker": "synthetic-blob",
-/// "outputDir": "C:\\tmp\\carve" }` is the wire form the addon and the
-/// TypeScript client both use.
+/// Fields keep their natural `snake_case` names; the Node-API binding owns the
+/// JavaScript key spelling.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CarveOptions {
     /// Byte regex that marks the regions of interest.
     pub marker: String,
@@ -89,7 +91,6 @@ impl Default for CarveOptions {
 
 /// One printable region anchored on a marker match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CarveRegion {
     /// File offset where the marker match starts.
     pub marker_offset: u64,
@@ -106,7 +107,6 @@ pub struct CarveRegion {
 
 /// Bounded result of one [`crate::OpenIda::carve`] call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CarveReport {
     /// Marker regex that was compiled and evaluated.
     pub marker: String,

@@ -24,7 +24,6 @@ const MAX_STATIC_SYMBOLS: usize = 4_096;
 
 /// One `.symtab` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfStaticSymbol {
     /// Name read from the linked string table, empty for the null symbol.
     pub name: String,
@@ -44,7 +43,6 @@ pub struct ElfStaticSymbol {
 
 /// Bounded ELF static symbol listing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfStaticSymbolsReport {
     /// Whether the image has a `SHT_SYMTAB` section.
     pub present: bool,

@@ -13,7 +13,6 @@ use crate::{IdaError, Result};
 
 /// One `CodeView` record carried by a debug directory entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CodeViewInfo {
     /// Record magic: `RSDS` or `NB10`.
     pub signature: String,
@@ -33,7 +32,6 @@ pub struct CodeViewInfo {
 
 /// One `IMAGE_DEBUG_DIRECTORY` entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DebugEntry {
     /// Debug type such as `codeview`, `fpo` or `pogo`.
     pub debug_type: String,
@@ -55,7 +53,6 @@ pub struct DebugEntry {
 
 /// Bounded listing of [`DebugEntry`] values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct DebugReport {
     /// Entries that survived the limit.
     pub entries: Vec<DebugEntry>,

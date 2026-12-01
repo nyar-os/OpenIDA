@@ -331,10 +331,9 @@ fn default_hexdump_length() -> u64 {
 
 /// Inputs of one [`OpenIda`] session.
 ///
-/// Serialized as JSON with camelCase keys, so `{ "path": "...", "minStringLen": 4 }`
-/// is the wire form the addon and the TypeScript client both use.
+/// Fields keep their natural `snake_case` names; the Node-API binding owns the
+/// JavaScript key spelling and maps this type onto its private request DTO.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct OpenIdaOptions {
     /// Binary to open.
     pub path: PathBuf,

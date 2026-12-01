@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// One program header entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfSegment {
     /// Index in the program header table.
     pub index: usize,
@@ -40,7 +39,6 @@ pub struct ElfSegment {
 
 /// ELF program header table summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct ElfSegmentsReport {
     /// Whether the table contains at least one entry.
     pub present: bool,

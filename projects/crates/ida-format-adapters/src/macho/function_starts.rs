@@ -12,7 +12,6 @@ use crate::{IdaError, Result};
 
 /// Bounded listing of function start addresses from `LC_FUNCTION_STARTS`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOFunctionStartsReport {
     /// Virtual address of the `__TEXT` segment that the deltas start from.
     pub image_base: u64,

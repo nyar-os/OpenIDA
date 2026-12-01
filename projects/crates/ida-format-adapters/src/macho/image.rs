@@ -15,7 +15,6 @@ use crate::{IdaError, Result};
 
 /// One linked or identifying dylib command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachODylib {
     /// Command kind: `load`, `id`, `weak`, `reexport`, `lazy` or `upward`.
     pub kind: String,
@@ -31,7 +30,6 @@ pub struct MachODylib {
 
 /// One segment load command.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSegment {
     /// Segment name, such as `__TEXT`.
     pub name: String,
@@ -53,7 +51,6 @@ pub struct MachOSegment {
 
 /// One section entry with its owning segment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOSection {
     /// Owning segment name.
     pub segment: String,
@@ -79,7 +76,6 @@ pub struct MachOSection {
 
 /// Full Mach-O image summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MachOReport {
     /// Whether the file uses the 64-bit header layout.
     pub is_64: bool,
