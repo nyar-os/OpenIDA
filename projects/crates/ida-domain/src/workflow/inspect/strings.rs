@@ -126,68 +126,65 @@ pub(crate) fn scan(session: &BinarySession, options: &StringsOptions) -> Result<
     let min_length = options.min_length.max(1);
     let limit = if options.all { MAX_ALL_LIMIT } else { options.limit.min(MAX_LIMIT) };
 
-    let mut hits = match options.encoding {
-        StringEncoding::Ascii => ascii_hits(bytes, min_length)?,
-        StringEncoding::Utf16Le => utf16le_hits(bytes, min_length)?,
+    let streams = match options.encoding {
+        StringEncoding::Ascii => vec![(StringEncoding::Ascii, text::runs(bytes, TextMode::Ascii, min_length, 0, None)?)],
+        StringEncoding::Utf16Le => utf16le_runs(bytes, min_length)?,
         StringEncoding::Both => {
-            let mut hits = ascii_hits(bytes, min_length)?;
-            hits.extend(utf16le_hits(bytes, min_length)?);
-            hits.sort_by(|left, right| left.offset.cmp(&right.offset).then(left.encoding.cmp(&right.encoding)));
-            hits
+            let mut streams = vec![(StringEncoding::Ascii, text::runs(bytes, TextMode::Ascii, min_length, 0, None)?)];
+            streams.extend(utf16le_runs(bytes, min_length)?);
+            streams
         }
     };
-
-    let total = hits.len();
+    let (hits, total) = merge_page(streams, options.skip, limit);
     let skip = options.skip.min(total);
-    let mut hits = hits.split_off(skip);
-    let truncated = skip > 0 || hits.len() > limit;
-    hits.truncate(limit);
+    let truncated = skip > 0 || total > skip + hits.len();
 
     Ok(EncodedStringsReport { encoding: options.encoding, min_length, limit, skip, all: options.all, hits, total, truncated })
 }
 
-/// Runs the owner's ASCII scanner over the whole buffer.
-fn ascii_hits(bytes: &[u8], min_length: usize) -> Result<Vec<EncodedStringHit>> {
-    let report =
-        text::extract(bytes, &TextOptions { mode: TextMode::Ascii, min_length, limit: None, offset: 0, length: None })?;
-    Ok(report
-        .hits
-        .into_iter()
-        .map(|hit| EncodedStringHit {
-            offset: hit.offset,
-            length: hit.length,
-            encoding: StringEncoding::Ascii,
-            value: hit.value,
-        })
-        .collect())
-}
+type RunStream<'a> = (StringEncoding, text::TextRuns<'a>);
 
-/// Runs the owner's UTF-16LE scanner over both pair alignments.
-///
-/// The product reports an ASCII-in-UTF-16LE run starting at *any* byte offset,
-/// while [`text::extract`] aligns pairs to the start of its window. Two windows,
-/// one at offset `0` and one at offset `1`, cover the even and odd runs; the
-/// merged hits keep the original byte offsets.
-fn utf16le_hits(bytes: &[u8], min_length: usize) -> Result<Vec<EncodedStringHit>> {
-    let mut hits = text_hits(bytes, min_length, 0, None)?;
+/// Runs both UTF-16LE pair alignments lazily.
+fn utf16le_runs(bytes: &[u8], min_length: usize) -> Result<Vec<RunStream<'_>>> {
+    let mut streams = vec![(StringEncoding::Utf16Le, text::runs(bytes, TextMode::Utf16Le, min_length, 0, None)?)];
     if bytes.len() > 1 {
-        hits.extend(text_hits(bytes, min_length, 1, Some(bytes.len() as u64 - 1))?);
+        streams.push((
+            StringEncoding::Utf16Le,
+            text::runs(bytes, TextMode::Utf16Le, min_length, 1, Some(bytes.len() as u64 - 1))?,
+        ));
     }
-    hits.sort_by_key(|hit| hit.offset);
-    Ok(hits)
+    Ok(streams)
 }
 
-/// Extracts one UTF-16LE window and tags the hits with their encoding.
-fn text_hits(bytes: &[u8], min_length: usize, offset: u64, length: Option<u64>) -> Result<Vec<EncodedStringHit>> {
-    let report = text::extract(bytes, &TextOptions { mode: TextMode::Utf16Le, min_length, limit: None, offset, length })?;
-    Ok(report
-        .hits
-        .into_iter()
-        .map(|hit| EncodedStringHit {
-            offset: hit.offset,
-            length: hit.length,
-            encoding: StringEncoding::Utf16Le,
-            value: hit.value,
-        })
-        .collect())
+/// Merges streams by source offset and decodes only the requested global page.
+fn merge_page(streams: Vec<RunStream<'_>>, skip: usize, limit: usize) -> (Vec<EncodedStringHit>, usize) {
+    let mut streams: Vec<(StringEncoding, std::iter::Peekable<text::TextRuns<'_>>)> =
+        streams.into_iter().map(|(encoding, runs)| (encoding, runs.peekable())).collect();
+    let mut total = 0usize;
+    let mut global_index = 0usize;
+    let mut hits = Vec::new();
+    loop {
+        let mut next = None;
+        for (index, (encoding, runs)) in streams.iter_mut().enumerate() {
+            let Some(run) = runs.peek()
+            else {
+                continue;
+            };
+            let candidate = (run.offset(), *encoding, index);
+            if next.is_none_or(|current| candidate < current) {
+                next = Some(candidate);
+            }
+        }
+        let Some((_, encoding, index)) = next
+        else {
+            break;
+        };
+        let run = streams[index].1.next().expect("the selected run is peeked");
+        total += 1;
+        if global_index >= skip && hits.len() < limit {
+            hits.push(EncodedStringHit { offset: run.offset(), length: run.length(), encoding, value: run.decode() });
+        }
+        global_index += 1;
+    }
+    (hits, total)
 }
