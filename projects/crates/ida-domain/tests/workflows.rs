@@ -635,6 +635,39 @@ fn encoded_strings_page_with_skip_and_uncap_with_all() {
 }
 
 #[test]
+fn encoded_strings_deep_page_matches_the_full_merged_order() {
+    let mut bytes = Vec::new();
+    for index in 0..8 {
+        bytes.extend_from_slice(format!("ascii{index}").as_bytes());
+        bytes.push(0);
+        for unit in format!("wide{index}").encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes.extend_from_slice(&[0, 0]);
+    }
+    let view = BinaryView::from_bytes("mixed-paged.bin", bytes);
+    let full = view
+        .strings_encoded(&StringsOptions { encoding: StringEncoding::Both, min_length: 3, all: true, ..Default::default() })
+        .expect("full merged scan");
+    assert_eq!(full.total, 16);
+
+    let paged = view
+        .strings_encoded(&StringsOptions {
+            encoding: StringEncoding::Both,
+            min_length: 3,
+            skip: 5,
+            limit: 3,
+            ..Default::default()
+        })
+        .expect("deep merged page");
+    let expected = full.hits[5..8].iter().map(|hit| (&hit.offset, &hit.value)).collect::<Vec<_>>();
+    let actual = paged.hits.iter().map(|hit| (&hit.offset, &hit.value)).collect::<Vec<_>>();
+    assert_eq!(actual, expected);
+    assert_eq!(paged.total, full.total);
+    assert!(paged.truncated);
+}
+
+#[test]
 fn encoded_strings_tolerate_odd_endings_and_truncated_pairs() {
     let view = BinaryView::from_bytes("odd.bin", b"\x00H\x00i\x00J".to_vec());
     let report = view
