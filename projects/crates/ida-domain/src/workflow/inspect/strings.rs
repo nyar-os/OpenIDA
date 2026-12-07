@@ -7,7 +7,7 @@
 
 use data_binary_inspect::{
     BinarySession,
-    text::{self, TextMode, TextOptions},
+    text::{self, TextMode},
 };
 use serde::{Deserialize, Serialize};
 
