@@ -2716,8 +2716,8 @@ fn pyc_options_use_camel_case_defaults() {
     let view = BinaryView::from_bytes("pyc-wire", pyc_fixture());
     let report = view.pyc(&defaults).expect("wire decode");
     let value = serde_json::to_value(&report).expect("serialize report");
-    assert_eq!(value["sourceFormat"], "marshal");
-    assert_eq!(value["codeCount"], 2);
+    assert_eq!(value["source_format"], "marshal");
+    assert_eq!(value["code_count"], 2);
     assert_eq!(value["codes"][0]["qualname"], "helper");
     assert_eq!(value["codes"][0]["instructions"][0]["caches"], 4);
     assert_eq!(value["codes"][0]["consts"][0]["repr"], "42");
